@@ -1,0 +1,145 @@
+{% extends "base.html" %}
+{% block title %}المستخدمون{% endblock %}
+
+{% block content %}
+<h1 class="page-title">👥 المستخدمون</h1>
+
+<!-- البطاقات العلوية الجديدة -->
+<div class="user-stat-row">
+  <div class="user-stat-card">
+    <div class="user-stat-icon total">👥</div>
+    <div class="user-stat-info">
+      <div class="lbl">إجمالي المستخدمين</div>
+      <div class="val">{{ stats.total or 0 }}</div>
+    </div>
+  </div>
+  <div class="user-stat-card">
+    <div class="user-stat-icon online">🟢</div>
+    <div class="user-stat-info">
+      <div class="lbl">متصلون الآن</div>
+      <div class="val">{{ stats.online or 0 }}</div>
+    </div>
+  </div>
+  <div class="user-stat-card">
+    <div class="user-stat-icon offline">⚪</div>
+    <div class="user-stat-info">
+      <div class="lbl">غير متصلين</div>
+      <div class="val">{{ stats.offline or 0 }}</div>
+    </div>
+  </div>
+</div>
+
+<!-- شريط البحث -->
+<form method="get" action="/users" class="search-bar">
+  <input type="text" name="q" value="{{ search }}"
+         placeholder="ابحث بالاسم، الإيميل، IP، الجهاز، المدينة...">
+  <button type="submit" class="btn btn-primary">بحث</button>
+  {% if search %}<a href="/users" class="btn btn-ghost">مسح</a>{% endif %}
+</form>
+
+{% if not rows %}
+  <div class="empty-state">
+    <div class="empty-icon">👤</div>
+    <p>لا يوجد مستخدمون مسجلون بعد</p>
+  </div>
+{% else %}
+<div class="table-wrap">
+  <table class="data-table" id="usersTable">
+    <thead>
+      <tr>
+        <th>الاسم / الإيميل</th>
+        <th>IP</th>
+        <th>الموقع</th>
+        <th>الجهاز</th>
+        <th>آخر اتصال</th>
+        <th>الاشتراك</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody id="usersBody">
+      {% for r in rows %}
+      <tr data-id="{{ r.machine_id }}">
+        <td class="td-name">
+          {{ r.full_name or 'غير معروف' }}
+          {% if r.email %}<div style="font-size: 11px; color: var(--text-muted); font-weight: 600;">{{ r.email }}</div>{% endif %}
+        </td>
+        <td class="mono" style="font-size:11.5px;">{{ r.ip_address or '—' }}</td>
+        <td class="td-muted">
+          {% if r.city or r.country %}{{ r.city or '' }}{% if r.city and r.country %}، {% endif %}{{ r.country or '' }}{% else %}—{% endif %}
+          {% if r.isp %}<div style="font-size:10.5px; color:#94A3B8;">{{ r.isp }}</div>{% endif %}
+        </td>
+        <td class="td-muted" style="font-size:11.5px;">
+          {{ r.hostname or '—' }}
+          {% if r.os_info %}<div style="font-size:10.5px; color:#94A3B8;">{{ r.os_info }}</div>{% endif %}
+        </td>
+        <td class="td-muted">
+          <span class="online-dot" data-last-seen="{{ r.last_seen_at }}">⚪</span>
+          {{ r.last_seen_at | dt }}
+        </td>
+        <td>
+          {% set st = r.sub_status or '' %}
+          {% if st == 'active' %}<span class="badge badge-active">مفعّل</span>
+          {% elif st == 'terminated' %}<span class="badge badge-terminated">منتهي إدارياً</span>
+          {% elif st == 'expired' %}<span class="badge badge-expired">منتهي</span>
+          {% elif st == 'pending' %}<span class="badge badge-pending">قيد المراجعة</span>
+          {% elif st == 'approved' %}<span class="badge badge-approved">بانتظار التفعيل</span>
+          {% elif st == 'rejected' %}<span class="badge badge-rejected">مرفوض</span>
+          {% else %}<span class="td-muted" style="font-size:11px;">—</span>{% endif %}
+        </td>
+        <td>
+          {% if r.machine_id %}
+            <a href="/users/{{ r.machine_id }}" class="btn btn-sm btn-primary">فتح</a>
+          {% else %}
+            <span class="td-muted" style="font-size:11px;">بلا جهاز</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<script>
+document.querySelectorAll('.online-dot').forEach(function (el) {
+  var iso = el.getAttribute('data-last-seen');
+  if (!iso) return;
+  try {
+    var diff = (Date.now() - new Date(iso).getTime()) / 60000;
+    if (diff < 90) { el.textContent = '🟢'; el.title = 'متصل'; }
+    else { el.textContent = '⚪'; el.title = 'غير متصل'; }
+  } catch (e) {}
+});
+
+// ✅ Realtime — تحديث حالة الاتصال
+(function () {
+  if (!window.supabase) return;
+  try {
+    var sb = window.supabase.createClient(
+      window.__SUPABASE_URL__, window.__SUPABASE_ANON__
+    );
+    sb.channel('users-rt')
+      .on('postgres_changes',
+          { event: 'UPDATE', schema: 'public', table: 'user_sessions' },
+          function (payload) {
+            var r = payload.new;
+            if (!r || !r.machine_id) return;
+            var row = document.querySelector('tr[data-id="' + r.machine_id + '"]');
+            if (!row) return;
+            var cells = row.querySelectorAll('td');
+            if (cells[4] && r.last_seen_at) {
+              var dot = cells[4].querySelector('.online-dot');
+              var d = new Date(r.last_seen_at);
+              cells[4].innerHTML = '<span class="online-dot">🟢</span> ' +
+                d.getFullYear() + '-' +
+                String(d.getMonth()+1).padStart(2,'0') + '-' +
+                String(d.getDate()).padStart(2,'0') + ' ' +
+                String(d.getHours()).padStart(2,'0') + ':' +
+                String(d.getMinutes()).padStart(2,'0');
+            }
+          })
+      .subscribe();
+  } catch (e) { console.warn(e); }
+})();
+</script>
+{% endif %}
+{% endblock %}

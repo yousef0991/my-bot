@@ -1,0 +1,298 @@
+{% extends "base.html" %}
+{% block title %}تذكرة دعم{% endblock %}
+
+{% block content %}
+<div class="detail-header">
+  <a href="/support" class="back-link">← العودة للتذاكر</a>
+  <h1 class="page-title" style="margin-bottom:0;">🆘 تذكرة دعم</h1>
+</div>
+
+{% set st = ticket.status or 'open' %}
+
+<div class="detail-grid">
+  <!-- معلومات العميل -->
+  <div class="card">
+    <h2 class="card-title">👤 معلومات العميل</h2>
+    <table class="info-table">
+      <tr><td class="lbl">الاسم</td><td>{{ ticket.user_name or '—' }}</td></tr>
+      <tr><td class="lbl">الإيميل</td><td>{{ ticket.user_email or '—' }}</td></tr>
+      <tr><td class="lbl">الهاتف</td><td>{{ ticket.user_phone or '—' }}</td></tr>
+      <tr><td class="lbl">سبب الطلب</td>
+        <td>
+          {% if ticket.reason == 'machine_mismatch' %}🖥️ جهاز مختلف
+          {% elif ticket.reason == 'path_mismatch' %}📂 مسار مختلف
+          {% elif ticket.reason == 'signature_mismatch' %}🔐 تلاعب بالتوقيع
+          {% elif ticket.reason == 'sources_mismatch' %}⚠️ عدم تطابق المصادر
+          {% elif ticket.reason == 'user_request' %}💬 طلب من المستخدم
+          {% else %}{{ ticket.reason }}{% endif %}
+        </td>
+      </tr>
+      <tr><td class="lbl">تاريخ الفتح</td><td>{{ ticket.created_at | dt }}</td></tr>
+      <tr><td class="lbl">آخر تحديث</td><td id="ticketUpdatedAt">{{ ticket.updated_at | dt }}</td></tr>
+    </table>
+  </div>
+
+  <!-- معرّفات الأجهزة -->
+  <div class="card">
+    <h2 class="card-title">🔑 معرّفات الأجهزة</h2>
+    <table class="info-table">
+      <tr><td class="lbl">machine_id الحالي</td><td><span class="mono">{{ ticket.machine_id or '—' }}</span></td></tr>
+      <tr><td class="lbl">machine_id المسجّل</td><td><span class="mono">{{ ticket.stored_machine_id or '—' }}</span></td></tr>
+      <tr><td class="lbl">الحالة</td>
+        <td>
+          {% if st == 'open' %}<span class="badge badge-pending">مفتوحة</span>
+          {% elif st == 'waiting_user' %}<span class="badge badge-approved">بانتظار المستخدم</span>
+          {% elif st == 'resolved' %}<span class="badge badge-active">محلولة</span>
+          {% elif st == 'closed' %}<span class="badge">مغلقة</span>
+          {% endif %}
+        </td>
+      </tr>
+    </table>
+  </div>
+</div>
+
+<div id="pageData" data-ticket-id="{{ ticket.id }}" data-is-active="{{ 'true' if st not in ('closed', 'resolved') else 'false' }}" style="display:none;"></div>
+
+<!-- الدردشة -->
+<div class="chat-card">
+  <h2 class="card-title">
+    💬 المحادثة <span id="rtDot" title="Realtime"></span>
+  </h2>
+
+  <div class="chat-scroll" id="chatScroll">
+    {% if not messages %}
+      <div class="chat-empty" id="chatEmpty">
+        <div class="empty-icon">💭</div>
+        <p>لا توجد رسائل بعد</p>
+      </div>
+    {% else %}
+      {% for m in messages %}
+        {% if m.sender == 'system' %}
+          <div class="chat-sys" data-id="{{ m.id }}">{{ m.body }}</div>
+        {% elif m.kind == 'allow_code' %}
+          <div class="chat-msg {{ m.sender }}" data-id="{{ m.id }}">
+            <div class="chat-bubble allow-code-bubble">
+              <div class="allow-code-icon">🔐</div>
+              <div class="allow-code-body">{{ m.body }}</div>
+            </div>
+            <div class="chat-time">{{ m.created_at | dt }}</div>
+          </div>
+        {% else %}
+          <div class="chat-msg {{ m.sender }}" data-id="{{ m.id }}">
+            <div class="chat-bubble">{{ m.body }}</div>
+            <div class="chat-time">{{ m.created_at | dt }}</div>
+          </div>
+        {% endif %}
+      {% endfor %}
+    {% endif %}
+  </div>
+
+  {% if st not in ('closed', 'resolved') %}
+  <form id="chatForm" method="post" action="/support/{{ ticket.id }}/send" class="chat-form" onsubmit="return false;">
+    <textarea name="message" rows="2" id="chatTextarea" placeholder="اكتب رسالتك للعميل هنا..." required></textarea>
+    <button type="submit" class="btn btn-primary" id="chatSendBtn">📨 إرسال</button>
+  </form>
+  {% endif %}
+</div>
+
+<!-- إصدار كود السماح -->
+<div class="actions-card">
+  <h2 class="card-title">🔐 إصدار كود السماح</h2>
+
+  {% if st not in ('closed', 'resolved') %}
+  <form method="post" action="/support/{{ ticket.id }}/send-code" class="action-row" id="allowCodeForm" style="display:block;">
+    <div style="margin-bottom: 15px;">
+      <b>أصدر كود سماح لهذا العميل:</b> سيظهر الكود داخل المحادثة فوراً
+    </div>
+
+    <div class="duration-selector" style="margin-bottom: 15px;">
+      <div class="duration-field">
+        <label>المدة (بالساعات)</label>
+        <input type="number" name="duration_hours" id="durationHours" min="1" max="87600" value="24" step="1" required>
+      </div>
+    </div>
+
+    <div class="duration-presets" style="margin-bottom: 15px;">
+      <span class="preset-label">سريع:</span>
+      <button type="button" class="preset-btn" data-hours="1">1 ساعة</button>
+      <button type="button" class="preset-btn" data-hours="6">6 ساعات</button>
+      <button type="button" class="preset-btn" data-hours="12">12 ساعة</button>
+      <button type="button" class="preset-btn" data-hours="24">يوم</button>
+      <button type="button" class="preset-btn" data-hours="72">3 أيام</button>
+      <button type="button" class="preset-btn" data-hours="168">أسبوع</button>
+      <button type="button" class="preset-btn" data-hours="720">شهر</button>
+    </div>
+
+    <div style="width:100%; margin-bottom: 15px;">
+      <label style="display:block; margin-bottom:6px; font-weight:700; font-size:13px;">ملاحظة إضافية (اختياري):</label>
+      <input type="text" name="custom_note" maxlength="200" placeholder="مثلاً: تم السماح لمرة واحدة فقط" style="width:100%; padding:10px; border:1px solid var(--border-color); border-radius:8px; outline:none; font-family:inherit;">
+    </div>
+
+    <button type="submit" class="btn btn-primary">🔐 إصدار وإرسال الكود</button>
+  </form>
+  {% endif %}
+
+  <hr style="border:none; border-top:1px solid var(--border-color); margin:20px 0;">
+
+  <div class="action-row">
+    <div>
+      {% if st == 'closed' %}<b>التذكرة مغلقة.</b> يمكنك إعادة فتحها للتواصل مجدداً.
+      {% elif st == 'resolved' %}<b>التذكرة محلولة.</b> يمكنك إعادة فتحها عند الحاجة.
+      {% else %}<b>إغلاق التذكرة:</b> بعد أن يتمكن العميل من فتح التطبيق.
+      {% endif %}
+    </div>
+    {% if st in ('closed', 'resolved') %}
+      <form method="post" action="/support/{{ ticket.id }}/reopen" style="display:inline;">
+        <button type="submit" class="btn btn-primary">🔓 إعادة فتح</button>
+      </form>
+    {% else %}
+      <form method="post" action="/support/{{ ticket.id }}/close" onsubmit="return confirm('هل تريد إغلاق التذكرة؟');" style="display:inline;">
+        <button type="submit" class="btn btn-danger">✅ إغلاق التذكرة</button>
+      </form>
+    {% endif %}
+  </div>
+</div>
+
+<!-- ==========================================
+     أكواد الجافا سكريبت الأصلية (لم نلمسها)
+     ========================================== -->
+<script>
+  (function () {
+    var pageData = document.getElementById('pageData');
+    if (!pageData) return;
+
+    var TICKET_ID = pageData.getAttribute('data-ticket-id');
+    var isActive = pageData.getAttribute('data-is-active') === 'true';
+
+    var chatScroll = document.getElementById('chatScroll');
+    var rtDot = document.getElementById('rtDot');
+    var isRealtimeConnected = false;
+    var lastMsgId = 0;
+    chatScroll.querySelectorAll('[data-id]').forEach(function (el) {
+      var n = parseInt(el.getAttribute('data-id'), 10);
+      if (!isNaN(n) && n > lastMsgId) lastMsgId = n;
+    });
+
+    document.querySelectorAll('.preset-btn').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var el = document.getElementById('durationHours');
+        if (el) el.value = this.getAttribute('data-hours');
+      });
+    });
+
+    function scrollBottom() {
+      if (chatScroll) chatScroll.scrollTop = chatScroll.scrollHeight;
+    }
+    scrollBottom();
+
+    function formatDate(iso) {
+      if (!iso) return '';
+      try {
+        var d = new Date(iso);
+        return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' +
+               String(d.getDate()).padStart(2, '0') + ' ' + String(d.getHours()).padStart(2, '0') + ':' +
+               String(d.getMinutes()).padStart(2, '0');
+      } catch (e) { return iso.substring(0, 16); }
+    }
+
+    function appendMessage(msg) {
+      if (!msg || !msg.id || !chatScroll) return;
+      var existing = chatScroll.querySelector('.chat-msg[data-id="' + msg.id + '"], .chat-sys[data-id="' + msg.id + '"]');
+      if (existing) return;
+
+      var numericId = parseInt(msg.id, 10);
+      if (!isNaN(numericId) && numericId > lastMsgId) lastMsgId = numericId;
+
+      var empty = document.getElementById('chatEmpty');
+      if (empty) empty.style.display = 'none';
+
+      var div = document.createElement('div');
+      if (msg.sender === 'system') {
+        div.className = 'chat-sys';
+        div.setAttribute('data-id', msg.id);
+        div.textContent = msg.body || '';
+      } else if (msg.kind === 'allow_code') {
+        div.className = 'chat-msg ' + (msg.sender || 'admin');
+        div.setAttribute('data-id', msg.id);
+        div.innerHTML = '<div class="chat-bubble allow-code-bubble"><div class="allow-code-icon">🔐</div><div class="allow-code-body"></div></div><div class="chat-time"></div>';
+        div.querySelector('.allow-code-body').textContent = msg.body || '';
+        div.querySelector('.chat-time').textContent = formatDate(msg.created_at);
+      } else {
+        div.className = 'chat-msg ' + (msg.sender || 'admin');
+        div.setAttribute('data-id', msg.id);
+        div.innerHTML = '<div class="chat-bubble"></div><div class="chat-time"></div>';
+        div.querySelector('.chat-bubble').textContent = msg.body || '';
+        div.querySelector('.chat-time').textContent = formatDate(msg.created_at);
+      }
+      chatScroll.appendChild(div);
+      scrollBottom();
+    }
+
+    var chatForm = document.getElementById('chatForm');
+    if (chatForm) {
+      chatForm.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var ta = document.getElementById('chatTextarea');
+        var btn = document.getElementById('chatSendBtn');
+        var text = (ta.value || '').trim();
+        if (!text) return;
+
+        ta.disabled = true; btn.disabled = true; btn.textContent = '⏳';
+
+        var fd = new FormData();
+        fd.append('message', text);
+
+        fetch(chatForm.action, {
+          method: 'POST',
+          body: fd,
+          headers: { 'X-Requested-With': 'XMLHttpRequest' }
+        })
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then(function (d) {
+          if (!d || !d.ok) throw new Error('تعذّر الإرسال');
+          ta.value = '';
+        })
+        .catch(function (err) { alert('تعذّر الإرسال: ' + err); ta.value = text; })
+        .finally(function () { ta.disabled = false; btn.disabled = false; btn.textContent = '📨 إرسال'; ta.focus(); });
+      });
+    }
+
+    if (window.supabase && isActive && rtDot) {
+      try {
+        var sb = window.supabase.createClient(window.__SUPABASE_URL__, window.__SUPABASE_ANON__);
+        sb.channel('ticket-' + TICKET_ID)
+          .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'support_messages', filter: 'ticket_id=eq.' + TICKET_ID },
+              function (payload) { appendMessage(payload.new); })
+          .subscribe(function (status) {
+            if (status === 'SUBSCRIBED') { isRealtimeConnected = true; rtDot.style.background = '#10B981'; rtDot.title = 'Realtime مفعّل'; }
+            else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') { isRealtimeConnected = false; rtDot.style.background = '#EF4444'; rtDot.title = 'Realtime معطّل'; }
+          });
+
+        sb.channel('ticket-status-' + TICKET_ID)
+          .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'support_tickets', filter: 'id=eq.' + TICKET_ID },
+              function (payload) {
+                if (payload.new && payload.new.updated_at) {
+                  var el = document.getElementById('ticketUpdatedAt');
+                  if (el) el.textContent = formatDate(payload.new.updated_at);
+                }
+              }).subscribe();
+      } catch (e) { console.warn('Realtime error:', e); if (rtDot) rtDot.style.background = '#EF4444'; }
+    }
+
+    // ✅ تحديث تلقائي احتياطي — يعمل حتى لو تعطّل Realtime
+    function pollNewMessages() {
+      fetch('/support/' + encodeURIComponent(TICKET_ID) + '/messages-since?since_id=' + lastMsgId,
+            { cache: 'no-store' })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (d) {
+          if (!d || !d.messages) return;
+          d.messages.forEach(function (m) {
+            if (m.id > lastMsgId) { appendMessage(m); lastMsgId = m.id; }
+          });
+        })
+        .catch(function () {});
+    }
+    setInterval(pollNewMessages, 1500);
+  })();
+</script>
+{% endblock %}

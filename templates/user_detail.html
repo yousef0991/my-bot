@@ -1,0 +1,404 @@
+{% extends "base.html" %}
+{% block title %}ملف العميل{% endblock %}
+
+{% block content %}
+<div class="detail-header">
+  <a href="/users" class="back-link">← العودة للمستخدمين</a>
+  <h1 class="page-title" style="margin-bottom:0;">👤 {{ user.full_name or 'مستخدم' }}</h1>
+</div>
+
+{# ====== تحديد لون بطاقة الاشتراك ====== #}
+{% set _sub_cls = 'sub-default' %}
+{% if subscription %}
+  {% if subscription.status == 'active' %}{% set _sub_cls = 'sub-active' %}
+  {% elif subscription.status == 'terminated' %}{% set _sub_cls = 'sub-terminated' %}
+  {% elif subscription.status == 'expired' %}{% set _sub_cls = 'sub-expired' %}
+  {% endif %}
+{% endif %}
+
+<!-- 💳 بطاقة الاشتراك -->
+<div class="sub-card {{ _sub_cls }}">
+  <div class="sub-card-head">
+    <h2 class="card-title" style="margin-bottom:0;">💳 الاشتراك الحالي</h2>
+    {% if subscription %}
+      {% set _st = subscription.status or '' %}
+      {% if _st == 'active' %}<span class="badge badge-active">مفعّل</span>
+      {% elif _st == 'terminated' %}<span class="badge badge-terminated">منتهي إدارياً</span>
+      {% elif _st == 'expired' %}<span class="badge badge-expired">منتهي الصلاحية</span>
+      {% else %}<span class="badge">{{ _st }}</span>{% endif %}
+    {% endif %}
+  </div>
+
+  {% if subscription %}
+    <div class="detail-grid" style="margin-bottom:0;">
+      <table class="info-table">
+        <tr><td class="lbl">الخطة</td><td><b>{{ plan_label(subscription.plan) }}</b></td></tr>
+        <tr><td class="lbl">ينتهي في</td>
+            <td><b class="txt-orange">{{ subscription.expires_at | dt if subscription.expires_at else '—' }}</b></td></tr>
+        <tr><td class="lbl">تاريخ التفعيل</td><td>{{ subscription.activated_at | dt if subscription.activated_at else '—' }}</td></tr>
+      </table>
+      <table class="info-table">
+        <tr><td class="lbl">المدة المتبقية</td>
+            <td>
+              {% if subscription.duration_hours %}
+                {% set d = (subscription.duration_hours // 24) %}
+                {% set h = (subscription.duration_hours % 24) %}
+                {% if d > 0 and h > 0 %}{{ d }} يوم و {{ h }} ساعة
+                {% elif d > 0 %}{{ d }} يوم
+                {% else %}{{ h }} ساعة{% endif %}
+              {% else %}—{% endif %}
+            </td>
+        </tr>
+        {% if subscription.status == 'terminated' %}
+        <tr><td class="lbl">سبب الإنهاء</td><td class="txt-red">{{ subscription.termination_reason or '—' }}</td></tr>
+        {% endif %}
+      </table>
+    </div>
+  {% else %}
+    <p class="td-muted">لا يوجد اشتراك مسجل لهذا المستخدم.</p>
+  {% endif %}
+</div>
+
+<!-- ✉️ أزرار إعادة إرسال الكود (تظهر فقط إذا كان هناك كود تفعيل) -->
+{% if subscription and subscription.activation_code %}
+<div class="action-form-group" style="background: #fff; border: 1px solid var(--border-color); margin-top: -15px; margin-bottom: 24px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
+  <div style="width: 100%; font-size: 13px; font-weight: 700; color: var(--text-muted); margin-bottom: 5px;">
+    إعادة إرسال كود التفعيل الحالي <span class="mono" style="font-size:12px; background:#f1f5f9; padding:2px 6px; border-radius:4px;">{{ subscription.activation_code }}</span>:
+  </div>
+  <form method="post" action="/users/{{ user.machine_id }}/resend-email" style="flex: 1;">
+    <button type="submit" class="btn btn-ghost" style="width: 100%; border-color: #3b82f6; color: #3b82f6;">✉️ إرسال عبر الإيميل</button>
+  </form>
+  <form method="post" action="/users/{{ user.machine_id }}/resend-whatsapp" style="flex: 1;">
+    <button type="submit" class="btn btn-ghost" style="width: 100%; border-color: #10b981; color: #10b981;">📱 إرسال عبر الواتساب</button>
+  </form>
+</div>
+{% endif %}
+
+<!-- 🔐 الحساب وجهاز الدخول -->
+<div class="action-form-group" style="background:#fff; border:1px solid var(--border-color); margin-bottom:24px; display:block;">
+
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; gap:10px; flex-wrap:wrap;">
+    <div style="font-size:13px; font-weight:800; color:var(--text-muted);">
+      🔐 الحساب وجهاز الدخول
+    </div>
+    {% if verified %}
+      <span class="badge badge-active" style="font-size:11px;">✅ تم التحقق من الهوية</span>
+    {% else %}
+      <span class="badge badge-pending" style="font-size:11px;">التحقق مطلوب للتعديل</span>
+    {% endif %}
+  </div>
+
+  <table class="info-table" style="width:100%;">
+    <tr>
+      <td class="lbl" style="width:130px;">حالة الحساب</td>
+      <td>
+        {% if customer.account_id %}
+          ✅ مرتبط بحساب دخول
+        {% else %}
+          ⚠️ بلا حساب — أرسل رمز إعادة التعيين لإنشائه
+        {% endif %}
+      </td>
+    </tr>
+
+    <tr>
+      <td class="lbl">البريد</td>
+      <td>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <span class="mono">{{ customer.email or user.email or '—' }}</span>
+          <form method="post" action="/users/{{ user.machine_id }}/send-verify-code" style="margin:0;">
+            <button type="submit" class="btn btn-sm btn-ghost"
+                    style="padding:4px 10px; font-size:11.5px;">📨 إرسال رمز تحقق</button>
+          </form>
+          {% if verified %}
+          <button type="button" class="btn btn-sm btn-primary"
+                  style="padding:4px 10px; font-size:11.5px;"
+                  onclick="document.getElementById('emailForm').style.display='flex';">✏️ تغيير</button>
+          {% endif %}
+        </div>
+        {% if verified %}
+        <form id="emailForm" method="post" action="/users/{{ user.machine_id }}/change-email"
+              style="display:none; margin-top:8px; gap:8px; align-items:center;">
+          <input type="email" name="new_email" placeholder="البريد الإلكتروني الجديد" required
+                 style="flex:1; padding:9px 12px; border:1px solid var(--border-color);
+                        border-radius:8px; font-family:inherit; font-size:13px;">
+          <button type="submit" class="btn btn-sm btn-primary">حفظ</button>
+        </form>
+        {% endif %}
+      </td>
+    </tr>
+
+    <tr>
+      <td class="lbl">الهاتف</td>
+      <td>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <span class="mono">{{ customer.phone or user.phone or '—' }}</span>
+          {% if customer.country_code %}
+            <span class="td-muted" style="font-size:11px;">{{ customer.country_code }}</span>
+          {% endif %}
+          <form method="post" action="/users/{{ user.machine_id }}/send-verify-code" style="margin:0;">
+            <button type="submit" class="btn btn-sm btn-ghost"
+                    style="padding:4px 10px; font-size:11.5px;">📨 إرسال رمز تحقق</button>
+          </form>
+          {% if verified %}
+          <button type="button" class="btn btn-sm btn-primary"
+                  style="padding:4px 10px; font-size:11.5px;"
+                  onclick="document.getElementById('phoneForm').style.display='flex';">✏️ تغيير</button>
+          {% endif %}
+        </div>
+        {% if verified %}
+        <form id="phoneForm" method="post" action="/users/{{ user.machine_id }}/change-phone"
+              style="display:none; margin-top:8px; gap:8px; align-items:center;">
+          <input type="text" name="country_code" placeholder="+963"
+                 value="{{ customer.country_code or '' }}"
+                 style="width:80px; padding:9px 10px; border:1px solid var(--border-color);
+                        border-radius:8px; font-family:inherit; font-size:13px;">
+          <input type="text" name="new_phone" placeholder="رقم الهاتف" required
+                 value="{{ customer.phone or '' }}"
+                 style="flex:1; padding:9px 12px; border:1px solid var(--border-color);
+                        border-radius:8px; font-family:inherit; font-size:13px;">
+          <button type="submit" class="btn btn-sm btn-primary">حفظ</button>
+        </form>
+        {% endif %}
+      </td>
+    </tr>
+
+    <tr>
+      <td class="lbl">الجهاز المحجوز</td>
+      <td>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          {% if active_device %}
+            <span class="mono">{{ active_device.out_machine_id }}</span>
+            <span class="td-muted" style="font-size:11px;">
+              آخر نشاط {{ active_device.out_last_seen_at | dt }}
+            </span>
+            <form method="post" action="/users/{{ user.machine_id }}/end-session"
+                  style="margin:0;"
+                  onsubmit="return confirm('سيتم إنهاء الجلسة، وسيفصل البرنامج عند أول اتصال بالإنترنت. متابعة؟');">
+              <button type="submit" class="btn btn-sm btn-ghost"
+                      style="padding:4px 10px; font-size:11.5px; border-color:#ef4444; color:#ef4444;">
+                🚪 إنهاء الجلسة
+              </button>
+            </form>
+          {% else %}
+            <span class="td-muted">لا يوجد جهاز محجوز حالياً</span>
+          {% endif %}
+        </div>
+      </td>
+    </tr>
+  </table>
+
+  {% if not verified %}
+  <div style="margin-top:14px; padding:12px 14px; background:#FFFBEB;
+              border:1px solid #FDE68A; border-radius:10px;">
+    <div style="font-size:12px; font-weight:700; color:#B45309; margin-bottom:8px; line-height:1.7;">
+      التحقق من الهوية مطلوب لتغيير البريد أو الهاتف أو إنهاء الجلسة.<br>
+      اضغط «إرسال رمز تحقق»، اطلب الرمز من العميل، ثم أدخله هنا.
+    </div>
+    {% if pending_code %}
+    <div style="font-size:12px; color:#92400E; margin-bottom:8px;">
+      الرمز المُرسل:
+      <b class="mono" style="font-size:15px; letter-spacing:2px;">{{ pending_code }}</b>
+    </div>
+    {% endif %}
+    <form method="post" action="/users/{{ user.machine_id }}/check-verify-code"
+          style="display:flex; gap:8px; align-items:center;">
+      <input type="text" name="code" inputmode="numeric" maxlength="6"
+             placeholder="أدخل الرمز" required
+             style="flex:1; padding:10px 12px; border:1px solid var(--border-color);
+                    border-radius:8px; font-family:inherit; font-size:15px;
+                    letter-spacing:4px; text-align:center;">
+      <button type="submit" class="btn btn-primary">تحقق</button>
+    </form>
+  </div>
+  {% endif %}
+
+  <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:14px;">
+    <form method="post" action="/users/{{ user.machine_id }}/reset-password" style="flex:1; min-width:230px;">
+      <button type="submit" class="btn btn-primary" style="width:100%;">
+        🔑 إرسال رمز إعادة تعيين كلمة المرور
+      </button>
+    </form>
+  </div>
+</div>
+
+<div class="detail-grid">
+  <!-- 👤 بطاقة معلومات المستخدم -->
+  <div class="card">
+    <h2 class="card-title">👤 معلومات الجهاز والشبكة</h2>
+    <table class="info-table">
+      <tr><td class="lbl">معرّف الجهاز</td><td><span class="mono">{{ user.machine_id }}</span></td></tr>
+      <tr><td class="lbl">IP Address</td><td><span class="mono">{{ user.ip_address or '—' }}</span></td></tr>
+      <tr><td class="lbl">الموقع</td><td>{{ user.city or '' }} {{ user.country or '' }}</td></tr>
+      <tr><td class="lbl">اسم الجهاز</td><td>{{ user.hostname or '—' }}</td></tr>
+      <tr><td class="lbl">نظام التشغيل</td><td>{{ user.os_info or '—' }}</td></tr>
+      <tr><td class="lbl">إصدار التطبيق</td><td><span class="badge badge-plan">{{ user.app_version or '—' }}</span></td></tr>
+      <tr><td class="lbl">آخر اتصال</td><td>{{ user.last_seen_at | dt }}</td></tr>
+    </table>
+  </div>
+
+  <!-- ⚙️ بطاقة الإجراءات -->
+  <div class="card">
+    <h2 class="card-title">⚙️ إجراءات سريعة</h2>
+    
+    <!-- ⏳ تمديد الاشتراك -->
+    <div class="action-form-group" style="background:#F8FAFC;">
+      <label style="font-size:14px;">⏳ تمديد الاشتراك</label>
+
+      <div style="font-size:12px; color:var(--text-muted); font-weight:700;
+                  margin:4px 0 10px; line-height:1.8;">
+        ينتهي حالياً:
+        <b style="color:#EA580C;">
+          {{ subscription.expires_at | dt if subscription and subscription.expires_at else '—' }}
+        </b>
+        {% if subscription and subscription.status == 'active' %}
+          <span class="badge badge-active" style="font-size:10px;">مفعّل</span>
+        {% endif %}
+        <br>
+        تُضاف المدة فوق تاريخ الانتهاء الحالي إن لم يكن قد انتهى بعد.
+      </div>
+
+      <form method="post" action="/users/{{ user.machine_id }}/renew"
+            style="display:flex; gap:8px; align-items:center;">
+        <input type="number" id="extraDays" name="extra_days" min="1" step="1"
+               value="30" required placeholder="عدد الأيام"
+               style="flex:1; padding:11px 14px; border:1.5px solid var(--border-color);
+                      border-radius:10px; font-family:inherit; font-size:15px;
+                      font-weight:800; text-align:center;">
+        <span style="font-size:13px; font-weight:800; color:var(--text-muted);">يوم</span>
+        <button type="submit" class="btn btn-primary" style="min-width:130px;">تمديد</button>
+      </form>
+
+      <div style="display:flex; gap:6px; margin-top:8px; flex-wrap:wrap;">
+        <button type="button" class="btn btn-sm btn-ghost"
+                onclick="document.getElementById('extraDays').value=30">+30 يوم</button>
+        <button type="button" class="btn btn-sm btn-ghost"
+                onclick="document.getElementById('extraDays').value=90">+90 يوم</button>
+        <button type="button" class="btn btn-sm btn-ghost"
+                onclick="document.getElementById('extraDays').value=180">+180 يوم</button>
+        <button type="button" class="btn btn-sm btn-ghost"
+                onclick="document.getElementById('extraDays').value=365">+365 يوم</button>
+      </div>
+    </div>
+
+    <!-- إنهاء / إعادة تفعيل -->
+    {% if subscription and subscription.status == 'terminated' %}
+    <div class="action-form-group" style="background:#fef2f2; border-color:#fecaca;">
+      <label class="txt-red">الاشتراك منهي إدارياً</label>
+      <form method="post" action="/users/{{ user.machine_id }}/reactivate">
+        <button type="submit" class="btn btn-primary" style="width:100%;">إلغاء الإنهاء وإعادة التفعيل</button>
+      </form>
+    </div>
+    {% else %}
+    <div class="action-form-group">
+      <label>إنهاء الاشتراك إدارياً</label>
+      <form method="post" action="/users/{{ user.machine_id }}/terminate" onsubmit="return confirm('هل أنت متأكد من إنهاء الاشتراك؟');">
+        <input type="text" name="reason" required placeholder="سبب الإنهاء (مطلوب)">
+        <button type="submit" class="btn btn-danger" style="width:100%;">إنهاء الاشتراك</button>
+      </form>
+    </div>
+    {% endif %}
+
+    <!-- إرسال إشعار -->
+    <div class="action-form-group">
+      <label>إرسال إشعار للتطبيق</label>
+      <form method="post" action="/users/{{ user.machine_id }}/notify">
+        <input type="text" name="title" required placeholder="عنوان الإشعار">
+        <textarea name="body" rows="2" placeholder="نص الإشعار (اختياري)"></textarea>
+        <select name="kind">
+          <option value="info">معلومات (أزرق)</option>
+          <option value="warning">تحذير (أصفر)</option>
+          <option value="danger">خطأ (أحمر)</option>
+        </select>
+        <button type="submit" class="btn btn-primary" style="width:100%;">إرسال الإشعار</button>
+      </form>
+    </div>
+
+    <!-- طلب تحديث الموقع -->
+    <form method="post" action="/users/{{ user.machine_id }}/refresh" style="margin-top:10px;">
+      <button type="submit" class="btn btn-ghost" style="width:100%;">🔄 طلب تحديث بيانات التطبيق</button>
+    </form>
+  </div>
+</div>
+
+<div class="detail-grid">
+  <!-- 💾 النسخ الاحتياطية -->
+  <div class="card">
+    <h2 class="card-title">💾 النسخ الاحتياطية</h2>
+    {% if backups %}
+      <div class="list-group">
+        {% for b in backups %}
+        <div class="list-item">
+          <div class="list-item-left">
+            <span class="list-item-title">نسخة {{ b.created_at | dt }}</span>
+            {% if b.is_manual %}<span class="list-item-meta">يدوية</span>{% else %}<span class="list-item-meta">تلقائية</span>{% endif %}
+          </div>
+          {% if b.download_url %}
+            <a href="{{ b.download_url }}" class="btn btn-sm btn-ghost" target="_blank">تحميل</a>
+          {% else %}
+            <span class="td-muted" style="font-size:11px;">غير متاح</span>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <p class="td-muted">لا توجد نسخ احتياطية.</p>
+    {% endif %}
+  </div>
+
+  <!-- 🔔 سجل الإشعارات -->
+  <div class="card">
+    <h2 class="card-title">🔔 الإشعارات المرسلة</h2>
+    {% if notifications %}
+      <div class="list-group">
+        {% for n in notifications %}
+        <div class="list-item notif-{{ n.kind or 'info' }}">
+          <div class="list-item-left">
+            <span class="list-item-title">{{ n.title }}</span>
+            {% if n.body %}<span class="list-item-meta">{{ n.body }}</span>{% endif %}
+            <span class="list-item-meta">بواسطة: {{ n.created_by or 'admin' }} — {{ n.created_at | dt }}</span>
+          </div>
+          {% if n.is_read %}<span class="badge badge-active" style="font-size:10px;">تمت القراءة</span>{% endif %}
+        </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <p class="td-muted">لا توجد إشعارات سابقة.</p>
+    {% endif %}
+  </div>
+</div>
+
+<!-- 🔄 طلبات التجديد -->
+{% if renewals %}
+<div class="card" style="margin-top:24px;">
+  <h2 class="card-title">🔄 طلبات التجديد السابقة</h2>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>الخطة</th>
+          <th>الحالة</th>
+          <th>التاريخ</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in renewals %}
+        <tr>
+          <td><b>{{ plan_label(r.plan) }}</b></td>
+          <td>
+            {% if r.status == 'pending' %}<span class="badge badge-pending">قيد المراجعة</span>
+            {% elif r.status == 'approved' %}<span class="badge badge-approved">تمت الموافقة</span>
+            {% elif r.status == 'rejected' %}<span class="badge badge-rejected">مرفوض</span>
+            {% else %}<span class="badge">{{ r.status }}</span>{% endif %}
+          </td>
+          <td class="td-muted">{{ r.created_at | dt }}</td>
+          <td><a href="/request/{{ r.id }}" class="btn btn-sm btn-ghost">تفاصيل</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+{% endblock %}

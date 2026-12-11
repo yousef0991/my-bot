@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}تسجيل الدخول{% endblock %}
+
+{% block content %}
+<div class="login-wrap">
+  <div class="login-card">
+    <div class="login-logo">💼</div>
+    <h1 class="login-title">ACCOUNTING PRO</h1>
+    <p class="login-sub">لوحة تحكم المشرف — CRM</p>
+
+    <form method="post" action="/login" class="login-form">
+      <label>اسم المستخدم</label>
+      <input type="text" name="username" autocomplete="username" required autofocus>
+
+      <label>كلمة المرور</label>
+      <input type="password" name="password" autocomplete="current-password" required>
+
+      <button type="submit" class="btn btn-primary btn-full">دخول</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

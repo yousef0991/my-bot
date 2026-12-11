@@ -1,0 +1,362 @@
+{% extends "base.html" %}
+{% block title %}الرئيسية - الطلبات{% endblock %}
+
+{% block content %}
+
+<!-- 1. البانر الترحيبي -->
+<div class="welcome-banner">
+  <div class="welcome-text">
+    <h1>مرحباً بك في نظام <span>Accounting Pro</span></h1>
+    <p>إدارة أعمالك بكل سهولة واحترافية</p>
+  </div>
+  <div class="welcome-icon">📊</div>
+</div>
+
+<!-- 2. البطاقات الثلاث العلوية -->
+<div class="dash-top-cards">
+  <div class="dash-card blue">
+    <div class="dash-card-icon">📋</div>
+    <div class="dash-card-value">{{ stats.total or 0 }}</div>
+    <div class="dash-card-label">إجمالي الطلبات</div>
+  </div>
+  <div class="dash-card orange">
+    <div class="dash-card-icon">⏳</div>
+    <div class="dash-card-value">{{ stats.pending or 0 }}</div>
+    <div class="dash-card-label">قيد المراجعة</div>
+  </div>
+  <div class="dash-card purple">
+    <div class="dash-card-icon">✅</div>
+    <div class="dash-card-value">{{ stats.active or 0 }}</div>
+    <div class="dash-card-label">اشتراكات مفعلة</div>
+  </div>
+</div>
+
+<!-- 3. شريط الفلاتر -->
+<div class="filter-bar">
+  <a href="/dashboard?status=" class="filter-btn {% if not current_status %}active{% endif %}">
+    الكل <span class="filter-count">{{ stats.total or 0 }}</span>
+  </a>
+  <a href="/dashboard?status=pending" class="filter-btn {% if current_status == 'pending' %}active{% endif %}">
+    قيد المراجعة <span class="filter-count">{{ stats.pending or 0 }}</span>
+  </a>
+  <a href="/dashboard?status=approved" class="filter-btn {% if current_status == 'approved' %}active{% endif %}">
+    بانتظار التفعيل <span class="filter-count">{{ stats.approved or 0 }}</span>
+  </a>
+  <a href="/dashboard?status=active" class="filter-btn {% if current_status == 'active' %}active{% endif %}">
+    مفعّلة <span class="filter-count">{{ stats.active or 0 }}</span>
+  </a>
+  <a href="/dashboard?status=expired" class="filter-btn {% if current_status == 'expired' %}active{% endif %}">
+    منتهية <span class="filter-count">{{ stats.expired or 0 }}</span>
+  </a>
+  <a href="/dashboard?status=rejected" class="filter-btn {% if current_status == 'rejected' %}active{% endif %}">
+    مرفوضة <span class="filter-count">{{ stats.rejected or 0 }}</span>
+  </a>
+  <a href="/dashboard?status=terminated" class="filter-btn {% if current_status == 'terminated' %}active{% endif %}">
+    منتهية إدارياً <span class="filter-count">{{ stats.terminated or 0 }}</span>
+  </a>
+</div>
+
+<!-- 3.5 تنبيه: الطلبات الجديدة فقط -->
+<div style="margin:-4px 0 14px; font-size:12.5px; color:var(--text-muted); font-weight:700;">
+  📌 تُعرض هنا <b>الطلبات الجديدة فقط</b> — طلبات التجديد تصل إلى بروفايل العميل في صفحة المستخدمين.
+</div>
+
+<!-- 4. شبكة المحتوى (الرسم البياني + الجدول) -->
+<div class="dash-main-grid">
+  
+  <!-- الجهة اليمنى: الرسم البياني -->
+  <div class="chart-box">
+    <div class="chart-header" style="display: flex; flex-direction: column; gap: 10px; align-items: stretch;">
+      <div style="display: flex; justify-content: space-between; align-items: center;">
+        <div class="chart-title">📈 إحصائيات النظام</div>
+        
+        <!-- الفلتر الجديد (بدون onchange) -->
+        <select class="chart-select" id="dateFilterSelect">
+          <option value="today" {% if date_filter == 'today' %}selected{% endif %}>اليوم</option>
+          <option value="yesterday" {% if date_filter == 'yesterday' %}selected{% endif %}>أمس</option>
+          <option value="this_week" {% if date_filter == 'this_week' %}selected{% endif %}>هذا الأسبوع</option>
+          <option value="this_month" {% if date_filter == 'this_month' %}selected{% endif %}>هذا الشهر</option>
+          <option value="this_year" {% if date_filter == 'this_year' %}selected{% endif %}>هذه السنة</option>
+          <option value="custom" {% if date_filter == 'custom' %}selected{% endif %}>تاريخ مخصص (من - إلى)</option>
+        </select>
+      </div>
+
+      <!-- حقول التاريخ المخصص -->
+      <div id="customDateRange" style="display: none; gap: 10px; align-items: center; background: #f8fafc; padding: 10px; border-radius: 8px; border: 1px solid var(--border-color);">
+        <input type="date" id="startDate" value="{{ start_date }}" style="padding: 6px; border: 1px solid var(--border-color); border-radius: 6px; font-family: inherit;">
+        <span style="font-weight: bold; color: var(--text-muted);">إلى</span>
+        <input type="date" id="endDate" value="{{ end_date }}" style="padding: 6px; border: 1px solid var(--border-color); border-radius: 6px; font-family: inherit;">
+        <button type="button" id="applyCustomDateBtn" class="btn btn-primary btn-sm" style="margin-right: auto;">تطبيق</button>
+      </div>
+    </div>
+    
+    <!-- حاوية الرسم البياني -->
+    <div style="position: relative; height: 250px; width: 100%; margin-top: 15px;">
+      <canvas id="systemChart"></canvas>
+    </div>
+  </div>
+
+  <!-- الجهة اليسرى: جدول الطلبات -->
+  <div>
+    <form method="get" action="/dashboard" class="search-bar" style="margin-bottom: 15px;">
+      <input type="hidden" name="status" value="{{ current_status }}">
+      <input type="text" name="q" value="{{ search }}" placeholder="ابحث بالاسم أو الإيميل أو الهاتف...">
+      <button type="submit" class="btn btn-primary">بحث</button>
+      {% if search or current_status %}
+        <a href="/dashboard" class="btn btn-ghost">مسح</a>
+      {% endif %}
+    </form>
+
+    {% if not rows %}
+      <div class="empty-state">
+        <div class="empty-icon">📭</div>
+        <p>لا توجد طلبات مطابقة</p>
+      </div>
+    {% else %}
+    <div class="table-wrap">
+      <table class="data-table" id="ordersTable">
+        <thead>
+          <tr>
+            <th>الاسم</th>
+            <th>الخطة</th>
+            <th>الحالة</th>
+            <th>الدفع</th>
+            <th>التاريخ</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="ordersBody">
+          {% for r in rows %}
+          <tr data-id="{{ r.id }}">
+            <td class="td-name">
+              {{ r.full_name }}
+              {% if r.is_renewal %}
+                <span class="badge badge-renewal" title="طلب تجديد">🔄</span>
+              {% endif %}
+              <div style="font-size: 11px; color: var(--text-muted); font-weight: 600;">{{ r.email }}</div>
+            </td>
+            <td>
+              <span class="badge badge-plan">{{ plan_label(r.plan) }}</span>
+            </td>
+            <td>
+              {% set st = r.status or 'pending' %}
+              {% if st == 'pending' %}
+                <span class="badge badge-pending">قيد المراجعة</span>
+              {% elif st == 'approved' %}
+                <span class="badge badge-approved">بانتظار التفعيل</span>
+              {% elif st == 'active' %}
+                <span class="badge badge-active" data-expires="{{ r.expires_at or '' }}">مفعّلة</span>
+              {% elif st == 'expired' %}
+                <span class="badge badge-expired">منتهية</span>
+              {% elif st == 'rejected' %}
+                <span class="badge badge-rejected">مرفوضة</span>
+              {% elif st == 'terminated' %}
+                <span class="badge badge-terminated">منتهي</span>
+              {% else %}
+                <span class="badge">{{ st }}</span>
+              {% endif %}
+            </td>
+            <td>
+              {% if r.payment_confirmed %}
+                <span class="paid-yes" style="color: #059669; font-weight: 800; font-size: 12px;">✅ مدفوع</span>
+              {% else %}
+                <span class="paid-no" style="color: #d97706; font-weight: 800; font-size: 12px;">⏳ لم يُأكّد</span>
+              {% endif %}
+            </td>
+            <td class="td-muted" style="font-size: 11px;">{{ r.created_at | dt }}</td>
+            <td>
+              <a href="/request/{{ r.id }}" class="btn btn-sm btn-primary">فتح</a>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </div>
+
+</div>
+
+<!-- ==========================================
+     تمرير البيانات الأولية (Jinja2)
+     ========================================== -->
+<script id="chart-data" type="application/json">
+  {
+    "labels": {{ chart_labels | tojson }},
+    "orders": {{ chart_orders | tojson }},
+    "users": {{ chart_users | tojson }},
+    "support": {{ chart_support | tojson }}
+  }
+</script>
+
+<!-- مكتبة Chart.js -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+  var mySystemChart = null;
+
+  // دالة لرسم أو تحديث الشارت
+  function renderChart(data) {
+    var canvasEl = document.getElementById('systemChart');
+    if (!canvasEl) return;
+
+    // مسح الشارت القديم لتجنب التداخل
+    if (mySystemChart) {
+      mySystemChart.destroy();
+    }
+
+    const ctx = canvasEl.getContext('2d');
+    mySystemChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: data.labels,
+            datasets: [
+                { label: 'الطلبات', data: data.orders, borderColor: '#f97316', backgroundColor: 'rgba(249, 115, 22, 0.1)', tension: 0.4, fill: true },
+                { label: 'المستخدمين', data: data.users, borderColor: '#0f172a', backgroundColor: 'transparent', tension: 0.4 },
+                { label: 'الدعم', data: data.support, borderColor: '#3b82f6', backgroundColor: 'transparent', tension: 0.4 }
+            ]
+        },
+        options: {
+            responsive: true, maintainAspectRatio: false,
+            plugins: { legend: { position: 'bottom', labels: { font: { family: 'Cairo', size: 12 } } } },
+            scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } }, x: { grid: { display: false } } }
+        }
+    });
+  }
+
+  // دالة لجلب البيانات من الـ API وتحديث الشارت
+  function fetchAndUpdateChart(url) {
+    fetch(url)
+      .then(response => response.json())
+      .then(data => {
+        if(!data.error) renderChart(data);
+      })
+      .catch(err => console.error('Error fetching chart data:', err));
+  }
+
+  // تشغيل الأحداث (متوافق مع HTMX والتحميل العادي)
+  function initDashboard() {
+    var chartDataEl = document.getElementById('chart-data');
+    if (!chartDataEl) return; // لسنا في الصفحة الرئيسية
+
+    // 1. رسم الشارت لأول مرة
+    renderChart(JSON.parse(chartDataEl.textContent));
+
+    var selectEl = document.getElementById('dateFilterSelect');
+    var customRangeEl = document.getElementById('customDateRange');
+
+    // إظهار التاريخ المخصص إذا كان مختاراً
+    if (selectEl && selectEl.value === 'custom') {
+      if(customRangeEl) customRangeEl.style.display = 'flex';
+    }
+
+    // 2. حدث تغيير الفلتر
+    if (selectEl) {
+      selectEl.onchange = function() {
+        var val = this.value;
+        if (val === 'custom') {
+          if(customRangeEl) customRangeEl.style.display = 'flex';
+          return;
+        }
+        
+        if(customRangeEl) customRangeEl.style.display = 'none';
+        fetchAndUpdateChart('/api/chart-data?date_filter=' + val);
+      };
+    }
+
+    // 3. حدث زر تطبيق التاريخ المخصص
+    var applyBtn = document.getElementById('applyCustomDateBtn');
+    if (applyBtn) {
+      applyBtn.onclick = function() {
+        var start = document.getElementById('startDate').value;
+        var end = document.getElementById('endDate').value;
+        if (!start || !end) {
+          alert('يرجى تحديد تاريخ البداية وتاريخ النهاية');
+          return;
+        }
+        fetchAndUpdateChart('/api/chart-data?date_filter=custom&start_date=' + start + '&end_date=' + end);
+      };
+    }
+  }
+
+  // ربط الحدثين: التحميل الأولي، وتحميل HTMX
+  document.addEventListener("DOMContentLoaded", initDashboard);
+  document.body.addEventListener("htmx:load", initDashboard);
+</script>
+
+<!-- ==========================================
+     أكواد الجافا سكريبت الأصلية للـ Realtime
+     ========================================== -->
+{% if rows %}
+<script>
+(function () {
+  if (!window.supabase) return;
+  try {
+    var sb = window.supabase.createClient(window.__SUPABASE_URL__, window.__SUPABASE_ANON__);
+    sb.channel('orders-rt')
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'subscriptions' },
+          function (payload) {
+            var r = payload.new;
+            if (!r || r.is_renewal) return;
+            var tbody = document.getElementById('ordersBody');
+            if (!tbody) return;
+            if (tbody.querySelector('tr[data-id="' + r.id + '"]')) return;
+            addRow(r);
+            showToast('📩 طلب جديد من ' + (r.full_name || 'مجهول'));
+          })
+      .subscribe();
+
+    function addRow(r) {
+      var tbody = document.getElementById('ordersBody');
+      var empty = document.querySelector('.empty-state');
+      if (empty) empty.remove();
+      var statusLabel = 'قيد المراجعة';
+      var statusClass = 'badge-pending';
+      if (r.status === 'approved') { statusLabel = 'بانتظار التفعيل'; statusClass = 'badge-approved'; }
+      else if (r.status === 'active') { statusLabel = 'مفعّلة'; statusClass = 'badge-active'; }
+      else if (r.status === 'expired') { statusLabel = 'منتهية'; statusClass = 'badge-expired'; }
+      else if (r.status === 'rejected') { statusLabel = 'مرفوضة'; statusClass = 'badge-rejected'; }
+      else if (r.status === 'terminated') { statusLabel = 'منتهي'; statusClass = 'badge-terminated'; }
+      var planNames = { monthly: 'شهري', quarterly: '3 أشهر', yearly: 'سنوي' };
+      var tr = document.createElement('tr');
+      tr.setAttribute('data-id', r.id);
+      tr.innerHTML =
+        '<td class="td-name">' + (r.full_name || '') + '<div style="font-size: 11px; color: var(--text-muted); font-weight: 600;">' + (r.email || '') + '</div></td>' +
+        '<td><span class="badge badge-plan">' + (planNames[r.plan] || r.plan) + '</span></td>' +
+        '<td><span class="badge ' + statusClass + '">' + statusLabel + '</span></td>' +
+        '<td>' + (r.payment_confirmed ? '<span class="paid-yes" style="color: #059669; font-weight: 800; font-size: 12px;">✅ مدفوع</span>' : '<span class="paid-no" style="color: #d97706; font-weight: 800; font-size: 12px;">⏳ لم يُأكّد</span>') + '</td>' +
+        '<td class="td-muted" style="font-size: 11px;">' + formatDate(r.created_at) + '</td>' +
+        '<td><a href="/request/' + r.id + '" class="btn btn-sm btn-primary">فتح</a></td>';
+      tbody.insertBefore(tr, tbody.firstChild);
+    }
+    function formatDate(iso) {
+      if (!iso) return '';
+      try {
+        var d = new Date(iso);
+        return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0') + ' ' + String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0');
+      } catch (e) { return iso.substring(0, 16); }
+    }
+    function showToast(msg) {
+      var t = document.createElement('div');
+      t.className = 'rt-toast';
+      t.textContent = msg;
+      document.body.appendChild(t);
+      setTimeout(function () { t.classList.add('show'); }, 50);
+      setTimeout(function () { t.classList.remove('show'); setTimeout(function () { t.remove(); }, 400); }, 4000);
+    }
+  } catch (e) { console.warn(e); }
+})();
+
+document.querySelectorAll('.badge-active[data-expires]').forEach(function (el) {
+  var s = el.getAttribute('data-expires');
+  if (!s) return;
+  try {
+    if (new Date(s) < new Date()) {
+      el.classList.remove('badge-active');
+      el.classList.add('badge-expired');
+      el.textContent = 'منتهية';
+    }
+  } catch (e) {}
+});
+</script>
+{% endif %}
+{% endblock %}

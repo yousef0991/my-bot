@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+{% block title %}الدعم الفني{% endblock %}
+
+{% block content %}
+<h1 class="page-title">🆘 تذاكر الدعم الفني</h1>
+
+<!-- بطاقات الإحصائيات -->
+<div class="support-stat-row">
+  <a href="/support?status=" class="support-stat-card {% if not current_status %}active{% endif %}">
+    <div class="icon">📁</div>
+    <div class="lbl">الكل</div>
+    <div class="val">{{ stats.total or 0 }}</div>
+  </a>
+  <a href="/support?status=open" class="support-stat-card {% if current_status == 'open' %}active{% endif %}">
+    <div class="icon">🟢</div>
+    <div class="lbl">مفتوحة</div>
+    <div class="val">{{ stats.open_count or 0 }}</div>
+  </a>
+  <a href="/support?status=waiting_user" class="support-stat-card {% if current_status == 'waiting_user' %}active{% endif %}">
+    <div class="icon">⏳</div>
+    <div class="lbl">بانتظار المستخدم</div>
+    <div class="val">{{ stats.waiting_count or 0 }}</div>
+  </a>
+  <a href="/support?status=resolved" class="support-stat-card {% if current_status == 'resolved' %}active{% endif %}">
+    <div class="icon">✅</div>
+    <div class="lbl">محلولة</div>
+    <div class="val">{{ stats.resolved_count or 0 }}</div>
+  </a>
+  <a href="/support?status=closed" class="support-stat-card {% if current_status == 'closed' %}active{% endif %}">
+    <div class="icon">🔒</div>
+    <div class="lbl">مغلقة</div>
+    <div class="val">{{ stats.closed_count or 0 }}</div>
+  </a>
+</div>
+
+<!-- شريط البحث -->
+<form method="get" action="/support" class="search-bar">
+  <input type="hidden" name="status" value="{{ current_status }}">
+  <input type="text" name="q" value="{{ search }}"
+         placeholder="ابحث بالاسم، الإيميل، الهاتف، أو رقم الجهاز...">
+  <button type="submit" class="btn btn-primary">بحث</button>
+  {% if search or current_status %}<a href="/support" class="btn btn-ghost">مسح</a>{% endif %}
+</form>
+
+{% if not rows %}
+  <div class="empty-state">
+    <div class="empty-icon">🛡️</div>
+    <p>لا توجد تذاكر دعم حالياً</p>
+  </div>
+{% else %}
+<div class="table-wrap">
+  <table class="data-table" id="ticketsTable">
+    <thead>
+      <tr>
+        <th>العميل</th>
+        <th>سبب التذكرة</th>
+        <th>الحالة</th>
+        <th>آخر تحديث</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody id="ticketsBody">
+      {% for r in rows %}
+      <tr class="{% if r.has_new_user_msg %}row-unread{% endif %}" data-id="{{ r.id }}">
+        <td class="td-name">
+          {% if r.has_new_user_msg %}<span class="dot-new" title="رسالة جديدة"></span>{% endif %}
+          {{ r.user_name or 'غير معروف' }}
+          {% if r.user_email %}<div style="font-size: 11px; color: var(--text-muted); font-weight: 600;">{{ r.user_email }}</div>{% endif %}
+        </td>
+        <td class="td-muted">
+          {% if r.reason == 'machine_mismatch' %}🖥️ جهاز مختلف
+          {% elif r.reason == 'path_mismatch' %}📂 مسار مختلف
+          {% elif r.reason == 'signature_mismatch' %}🔐 تلاعب بالتوقيع
+          {% elif r.reason == 'sources_mismatch' %}⚠️ عدم تطابق المصادر
+          {% elif r.reason == 'user_request' %}💬 طلب من المستخدم
+          {% else %}{{ r.reason }}{% endif %}
+        </td>
+        <td>
+          {% if r.status == 'open' %}<span class="badge badge-pending">مفتوحة</span>
+          {% elif r.status == 'waiting_user' %}<span class="badge badge-approved">بانتظار المستخدم</span>
+          {% elif r.status == 'resolved' %}<span class="badge badge-active">محلولة</span>
+          {% elif r.status == 'closed' %}<span class="badge">مغلقة</span>
+          {% else %}<span class="badge">{{ r.status }}</span>{% endif %}
+        </td>
+        <td class="td-muted" style="font-size: 11px;">{{ r.updated_at | dt }}</td>
+        <td><a href="/support/{{ r.id }}" class="btn btn-sm btn-primary">فتح التذكرة</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<script>
+// ✅ Realtime — تذاكر جديدة فوراً
+(function () {
+  if (!window.supabase) return;
+  try {
+    var sb = window.supabase.createClient(
+      window.__SUPABASE_URL__, window.__SUPABASE_ANON__
+    );
+    sb.channel('tickets-rt')
+      .on('postgres_changes',
+          { event: 'INSERT', schema: 'public', table: 'support_tickets' },
+          function (payload) {
+            var r = payload.new;
+            if (!r || !r.id) return;
+            var tbody = document.getElementById('ticketsBody');
+            if (!tbody) return;
+            if (tbody.querySelector('tr[data-id="' + r.id + '"]')) return;
+            var empty = document.querySelector('.empty-state');
+            if (empty) empty.remove();
+
+            var reason = {
+              machine_mismatch: '🖥️ جهاز مختلف',
+              path_mismatch: '📂 مسار مختلف',
+              signature_mismatch: '🔐 تلاعب بالتوقيع',
+              sources_mismatch: '⚠️ عدم تطابق المصادر',
+              user_request: '💬 طلب من المستخدم'
+            }[r.reason] || r.reason;
+
+            var tr = document.createElement('tr');
+            tr.className = 'row-unread';
+            tr.setAttribute('data-id', r.id);
+            tr.innerHTML =
+              '<td class="td-name"><span class="dot-new"></span>' +
+                (r.user_name || 'غير معروف') +
+                (r.user_email ? '<div style="font-size: 11px; color: var(--text-muted); font-weight: 600;">' +
+                  r.user_email + '</div>' : '') + '</td>' +
+              '<td class="td-muted">' + reason + '</td>' +
+              '<td><span class="badge badge-pending">مفتوحة</span></td>' +
+              '<td class="td-muted" style="font-size: 11px;">' + new Date().toISOString().slice(0,16).replace('T',' ') + '</td>' +
+              '<td><a href="/support/' + r.id + '" class="btn btn-sm btn-primary">فتح التذكرة</a></td>';
+            tbody.insertBefore(tr, tbody.firstChild);
+          })
+      .subscribe();
+  } catch (e) { console.warn(e); }
+})();
+</script>
+{% endif %}
+{% endblock %}

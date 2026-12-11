@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html dir="rtl" lang="ar">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}لوحة التحكم{% endblock %}</title>
+  
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/style_v2.css">
+  
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script>
+    window.__SUPABASE_URL__ = "https://edhjodmyufpbgumorjrf.supabase.co";
+    window.__SUPABASE_ANON__ = "sb_publishable_V00FvEowBTvwrlaRWPMxPQ_p-dxK7e0";
+  </script>
+  
+  <!-- مكتبة HTMX للتنقل السلس بدون تحديث -->
+  <script src="https://unpkg.com/htmx.org@1.9.10"></script>
+</head>
+<!-- تفعيل HTMX على مستوى الـ body بالكامل -->
+<body hx-boost="true" hx-target="body" hx-swap="outerHTML" hx-push-url="true">
+
+{% if request.session.get("user") %}
+<aside class="sidebar">
+  <div class="sidebar-header">
+    <div class="brand-icon">💼</div>
+    <div>
+      <div class="brand-name">Accounting Pro</div>
+      <div class="brand-sub">CRM System</div>
+    </div>
+  </div>
+
+  <nav class="sidebar-nav">
+    <a href="/dashboard" class="{% if request.url.path.startswith('/dashboard') or request.url.path.startswith('/request') %}active{% endif %}">
+      <span class="nav-icon">🏠</span>
+      <span class="nav-text">الرئيسية والطلبات</span>
+    </a>
+    <a href="/users" class="{% if request.url.path.startswith('/users') %}active{% endif %}">
+      <span class="nav-icon">👥</span>
+      <span class="nav-text">المستخدمون</span>
+    </a>
+    <a href="/support" id="navSupportLink" class="{% if request.url.path.startswith('/support') %}active{% endif %}">
+      <span class="nav-icon">🎧</span>
+      <span class="nav-text">الدعم الفني</span>
+      <span class="nav-badge" id="navSupportBadge" {% if support_unread_count() == 0 %}style="display:none;"{% endif %}>
+        {{ support_unread_count() }}
+      </span>
+    </a>
+    <a href="/logout" class="logout-link">
+      <span class="nav-icon">🚪</span>
+      <span class="nav-text">تسجيل الخروج</span>
+    </a>
+  </nav>
+</aside>
+{% endif %}
+
+<div class="main-wrapper {% if not request.session.get('user') %}full-width{% endif %}">
+  
+  {% if request.session.get("user") %}
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="system-status">
+        <span class="status-dot"></span> النظام يعمل بشكل طبيعي
+      </div>
+    </div>
+    <div class="topbar-right">
+      <div id="live-clock" class="live-clock">جاري تحميل الوقت...</div>
+    </div>
+  </header>
+  {% endif %}
+
+  <main class="container">
+    {% if flashes %}
+      {% for f in flashes %}
+        <div class="flash flash-{{ f.kind }}">{{ f.msg }}</div>
+      {% endfor %}
+    {% endif %}
+
+    {% block content %}{% endblock %}
+  </main>
+</div>
+
+<script>
+  // الساعة
+  setInterval(function() {
+    var now = new Date();
+    var options = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' };
+    var clockEl = document.getElementById('live-clock');
+    if(clockEl) clockEl.textContent = now.toLocaleDateString('ar-SY', options);
+  }, 1000);
+
+  // Realtime Badge
+  (function () {
+    if (!window.supabase) return;
+    try {
+      var _sb = window.supabase.createClient(window.__SUPABASE_URL__, window.__SUPABASE_ANON__);
+      _sb.channel('crm-nav')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'support_tickets' },
+            function () { refreshSupportBadge(); })
+        .subscribe();
+
+      function refreshSupportBadge() {
+        fetch('/support/stats-json')
+          .then(function (r) { return r.json(); })
+          .then(function (d) {
+            var badge = document.getElementById('navSupportBadge');
+            if (!badge) return;
+            var count = parseInt(d.unread_count || 0, 10);
+            if (count > 0) { badge.textContent = count; badge.style.display = ''; } 
+            else { badge.style.display = 'none'; }
+          })
+          .catch(function () {});
+      }
+    } catch (e) { console.warn('Realtime init failed:', e); }
+  })();
+
+  // تحديث عنوان الصفحة عند التنقل
+  document.body.addEventListener('htmx:afterSettle', function(evt) {
+    var newTitle = evt.detail.xhr.responseText.match(/<title>(.*?)<\/title>/i);
+    if (newTitle && newTitle[1]) { document.title = newTitle[1]; }
+  });
+
+  // تنظيف قنوات سوبابيز عند تغيير الصفحة
+  document.body.addEventListener('htmx:beforeSwap', function(evt) {
+    if (window.supabase) {
+      try { window.supabase.removeAllChannels(); } catch(e) {}
+    }
+  });
+</script>
+
+</body>
+</html>

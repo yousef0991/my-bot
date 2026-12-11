@@ -1,0 +1,169 @@
+{% extends "base.html" %}
+{% block title %}تفاصيل الطلب{% endblock %}
+
+{% block content %}
+<div class="detail-header">
+  <a href="/dashboard" class="back-link">← العودة للطلبات</a>
+  <h1 class="page-title" style="margin-bottom:0;">تفاصيل الطلب</h1>
+</div>
+
+{% set st = row.status or 'pending' %}
+
+<div class="detail-grid">
+  <!-- بطاقة معلومات العميل -->
+  <div class="card">
+    <h2 class="card-title">👤 معلومات العميل</h2>
+    <table class="info-table">
+      <tr><td class="lbl">الاسم الكامل</td><td><b>{{ row.full_name }}</b></td></tr>
+      <tr><td class="lbl">الإيميل</td><td>{{ row.email }}</td></tr>
+      <tr><td class="lbl">الهاتف</td><td>{{ row.phone }}</td></tr>
+      <tr><td class="lbl">الخطة</td>
+          <td><b class="txt-orange">{{ plan_label(row.plan) }}</b> — ${{ amount_from_plan(row.plan) }}</td></tr>
+      <tr><td class="lbl">نوع الطلب</td>
+        <td>
+          {% if row.is_renewal %}
+            <span class="badge-renewal">🔄 تجديد</span>
+          {% else %}
+            <span class="badge badge-active">🆕 طلب جديد</span>
+          {% endif %}
+        </td>
+      </tr>
+      <tr><td class="lbl">معرّف الجهاز</td>
+          <td><span class="mono">{{ row.machine_id }}</span></td></tr>
+      <tr><td class="lbl">تاريخ الطلب</td>
+          <td>{{ row.created_at | dt }}</td></tr>
+    </table>
+  </div>
+
+  <!-- بطاقة حالة الاشتراك -->
+  <div class="card">
+    <h2 class="card-title">📊 حالة الاشتراك</h2>
+    <table class="info-table">
+      <tr><td class="lbl">الحالة</td>
+        <td>
+          {% if st == 'pending' %}<span class="badge badge-pending">قيد المراجعة</span>
+          {% elif st == 'approved' %}<span class="badge badge-approved">بانتظار التفعيل</span>
+          {% elif st == 'active' %}<span class="badge badge-active">مفعّلة</span>
+          {% elif st == 'expired' %}<span class="badge badge-expired">منتهية</span>
+          {% elif st == 'rejected' %}<span class="badge badge-rejected">مرفوضة</span>
+          {% elif st == 'terminated' %}<span class="badge badge-terminated">منتهي إدارياً</span>
+          {% endif %}
+        </td>
+      </tr>
+      <tr><td class="lbl">الدفع</td>
+        <td>{% if row.payment_confirmed %}<span class="paid-yes">✅ تم التأكيد</span>
+            {% else %}<span class="paid-no">⏳ لم يُأكّد بعد</span>{% endif %}</td></tr>
+      <tr><td class="lbl">كود التفعيل</td>
+          <td><span class="mono" style="color:var(--primary); font-weight:900;">{{ row.activation_code or '—' }}</span></td></tr>
+      <tr><td class="lbl">أُرسل في</td><td>{{ row.code_sent_at | dt }}</td></tr>
+      <tr><td class="lbl">فُعّل في</td><td>{{ row.activated_at | dt }}</td></tr>
+      <tr><td class="lbl">ينتهي في</td>
+        <td>{% if row.expires_at %}<b class="txt-orange">{{ row.expires_at | dt }}</b>
+            {% else %}—{% endif %}</td></tr>
+      <tr><td class="lbl">المدة</td>
+        <td>
+          {% if row.duration_hours %}
+            {% set d = (row.duration_hours // 24) %}
+            {% set h = (row.duration_hours % 24) %}
+            {% if d > 0 and h > 0 %}{{ d }} يوم و {{ h }} ساعة
+            {% elif d > 0 %}{{ d }} يوم
+            {% else %}{{ h }} ساعة{% endif %}
+          {% else %}—{% endif %}
+        </td>
+      </tr>
+    </table>
+  </div>
+</div>
+
+<!-- قسم الإجراءات -->
+<div class="actions-card">
+  <h2 class="card-title">⚙️ الإجراءات</h2>
+
+  {% if not row.payment_confirmed %}
+  <form method="post" action="/request/{{ row.id }}/confirm-payment" class="action-row">
+    <div><b>الخطوة 1:</b> تأكيد الدفع (بعد التحقق من وصول المبلغ)</div>
+    <button type="submit" class="btn btn-primary">✅ تأكيد الدفع</button>
+  </form>
+  {% endif %}
+
+  {% if row.payment_confirmed %}
+  
+  <!-- ✉️ أزرار إعادة الإرسال (تظهر فقط إذا كان هناك كود سابق) -->
+  {% if row.activation_code %}
+  <div class="action-row" style="background: #f8fafc; border-radius: 8px; padding: 15px; margin-bottom: 15px; flex-direction: column; align-items: stretch; gap: 10px; border: 1px solid var(--border-color);">
+    <div style="font-size: 13px; font-weight: 700; color: var(--text-muted);">
+      إعادة إرسال الكود الحالي <span class="mono" style="font-size:12px; background:#e2e8f0; padding:2px 6px; border-radius:4px; color:var(--text-main);">{{ row.activation_code }}</span>:
+    </div>
+    <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+      <form method="post" action="/request/{{ row.id }}/resend-email" style="flex: 1;">
+        <button type="submit" class="btn btn-ghost" style="width: 100%; border-color: #3b82f6; color: #3b82f6;">✉️ إرسال عبر الإيميل</button>
+      </form>
+      <form method="post" action="/request/{{ row.id }}/resend-whatsapp" style="flex: 1;">
+        <button type="submit" class="btn btn-ghost" style="width: 100%; border-color: #10b981; color: #10b981;">📱 إرسال عبر الواتساب</button>
+      </form>
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- إصدار / إعادة إرسال (الطريقة القديمة) -->
+  <form method="post" action="/request/{{ row.id }}/send-code" class="action-row" id="sendCodeForm">
+    <div>
+      <b>{% if row.activation_code %}توليد كود جديد وإرساله للاثنين{% else %}إصدار الكود وإرساله{% endif %}:</b>
+      حدّد المدة وأرسل الإيميل والواتساب معاً
+    </div>
+    <div class="duration-selector">
+      <div class="duration-field">
+        <label>أيام</label>
+        <input type="number" name="duration_days" min="0" max="3650" value="0" step="1">
+      </div>
+      <div class="duration-field">
+        <label>ساعات</label>
+        <input type="number" name="duration_hours" min="0" max="23" value="1" step="1">
+      </div>
+    </div>
+    <div class="duration-presets">
+      <span class="preset-label">سريع:</span>
+      <button type="button" class="preset-btn" data-days="0" data-hours="1">1 ساعة</button>
+      <button type="button" class="preset-btn" data-days="0" data-hours="6">6 ساعات</button>
+      <button type="button" class="preset-btn" data-days="0" data-hours="12">12 ساعة</button>
+      <button type="button" class="preset-btn" data-days="1" data-hours="0">1 يوم</button>
+      <button type="button" class="preset-btn" data-days="3" data-hours="0">3 أيام</button>
+      <button type="button" class="preset-btn" data-days="7" data-hours="0">أسبوع</button>
+      <button type="button" class="preset-btn" data-days="30" data-hours="0">شهر</button>
+      <button type="button" class="preset-btn" data-days="90" data-hours="0">3 أشهر</button>
+      <button type="button" class="preset-btn" data-days="365" data-hours="0">سنة</button>
+    </div>
+    <button type="submit" class="btn btn-primary" style="min-width:160px;">
+      {% if row.activation_code %}📧 إعادة الإرسال (للإيميل والواتساب){% else %}📧 توليد وإرسال{% endif %}
+    </button>
+  </form>
+
+  <script>
+    document.querySelectorAll('.preset-btn').forEach(function(btn) {
+      btn.addEventListener('click', function() {
+        document.querySelector('input[name="duration_days"]').value = this.getAttribute('data-days');
+        document.querySelector('input[name="duration_hours"]').value = this.getAttribute('data-hours');
+      });
+    });
+  </script>
+  {% endif %}
+
+  {% if st not in ('rejected', 'active', 'terminated') %}
+  <form method="post" action="/request/{{ row.id }}/reject" class="action-row"
+        onsubmit="return confirm('هل أنت متأكد من رفض الطلب؟');">
+    <div><b>رفض الطلب:</b> لن يتم إرسال أي كود</div>
+    <button type="submit" class="btn btn-danger">❌ رفض الطلب</button>
+  </form>
+  {% endif %}
+
+  <hr style="border:none; border-top:1px solid var(--border-color); margin:20px 0;">
+
+  <form method="post" action="/request/{{ row.id }}/notes" class="notes-form">
+    <label style="display:block; margin-bottom:10px;"><b>📝 ملاحظات داخلية:</b></label>
+    <textarea name="notes" rows="3" placeholder="مثلاً: تم استلام المبلغ عبر شام كاش...">{{ row.notes or '' }}</textarea>
+    <div class="notes-actions">
+      <button type="submit" class="btn btn-ghost">💾 حفظ الملاحظات</button>
+    </div>
+  </form>
+</div>
+{% endblock %}
